@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Biblioteca.Models;
 using Biblioteca.Data;
 using System.Diagnostics;
-
+using Microsoft.AspNetCore.Mvc.Rendering;
 public class BooksController : Controller
 {
     private readonly LibraryContext _context;
@@ -52,6 +52,8 @@ public class BooksController : Controller
     // GET: BOOKS/Create
     public IActionResult Create()
     {
+        ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName");
+        ViewData["GenreID"] = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name");
         return View();
     }
 
@@ -68,6 +70,8 @@ public class BooksController : Controller
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
+        ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName", book.AuthorID);
+        ViewData["GenreID"] = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name", book.GenreID);
         return View(book);
     }
 
@@ -84,6 +88,8 @@ public class BooksController : Controller
         {
             return NotFound();
         }
+        ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName", book.AuthorID);
+        ViewData["GenreID"] = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name", book.GenreID);
         return View(book);
     }
 
@@ -116,6 +122,8 @@ public class BooksController : Controller
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
+        ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName", bookToUpdate.AuthorID);
+        ViewData["GenreID"] = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name", bookToUpdate.GenreID);
         return View(bookToUpdate);
     }
     // GET: BOOKS/Delete/5
