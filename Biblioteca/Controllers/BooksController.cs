@@ -18,21 +18,31 @@ public class BooksController : Controller
 
     // GET: BOOKS
     public async Task<IActionResult> Index(string? sortOrder, string? currentFilter,
-                                           string? searchString, int? pageNumber)
+                                           string? searchString, int? pageNumber,
+                                           int? authorId)                               // NOU
     {
         ViewData["CurrentSort"] = sortOrder;
         ViewData["TitleSortParm"] = sortOrder == "title" ? "title_desc" : "title";
         ViewData["PriceSortParm"] = sortOrder == "price" ? "price_desc" : "price";
         ViewData["AuthorSortParm"] = sortOrder == "author" ? "author_desc" : "author";
 
-        if (searchString != null) pageNumber = 1;   // căutare nouă → prima pagină
-        else searchString = currentFilter;          // altfel păstrează căutarea anterioară
+        if (searchString != null) pageNumber = 1;
+        else searchString = currentFilter;
         ViewData["CurrentFilter"] = searchString;
+
+        // [V3] A4: filtrul după autor (listă cu „Toate")                               // NOU
+        ViewData["CurrentAuthor"] = authorId;
+        ViewData["AuthorFilter"] = new SelectList(
+            _context.Author.OrderBy(a => a.LastName).ThenBy(a => a.FirstName),
+            "ID", "FullName", authorId);
 
         var books = _context.Book.AsQueryable();
 
         if (!string.IsNullOrEmpty(searchString))
             books = books.Where(b => b.Title.Contains(searchString));
+
+        if (authorId != null)                                                           // NOU
+            books = books.Where(b => b.AuthorID == authorId);
 
         books = sortOrder switch
         {
@@ -40,17 +50,19 @@ public class BooksController : Controller
             "title_desc" => books.OrderByDescending(b => b.Title),
             "price" => books.OrderBy(b => b.Price),
             "price_desc" => books.OrderByDescending(b => b.Price),
-            "author" => books.OrderBy(b => b.Author!.LastName).ThenBy(b => b.Author!.FirstName),
-            "author_desc" => books.OrderByDescending(b => b.Author!.LastName).ThenByDescending(b => b.Author!.FirstName),
+            "author" => books.OrderBy(b => b.Author!.LastName)
+                                  .ThenBy(b => b.Author!.FirstName),
+            "author_desc" => books.OrderByDescending(b => b.Author!.LastName)
+                                  .ThenByDescending(b => b.Author!.FirstName),
             _ => books.OrderByDescending(b => b.Year)   // [V2] B0: an, descrescător
         };
 
         var rows = books.Select(b => new BookListItem(b.ID, b.Title,
             b.Author != null ? b.Author.FirstName + " " + b.Author.LastName : "",
             b.Genre != null ? b.Genre.Name : "",
-            b.Price, b.Orders.Count));                 // fără ToListAsync
+            b.Price, b.Orders.Count));
 
-        const int pageSize = 9;                        // [V1] A4: 9 cărți pe pagină
+        const int pageSize = 9;   // [V1] A4: 9 cărți pe pagină
         return View(await PaginatedList<BookListItem>.CreateAsync(rows, pageNumber ?? 1, pageSize));
     }
 
