@@ -90,38 +90,34 @@ public class BooksController : Controller
     // POST: BOOKS/Edit/5
     // To protect from overposting attacks, enable the specific properties you want to bind to.
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int? id, [Bind("ID,Title,Year,Price,Description,AuthorID,Author,GenreID,Genre,Orders,Publishers")] Book book)
-    {
-        if (id != book.ID)
-        {
-            return NotFound();
-        }
+  
 
-        if (ModelState.IsValid)
+    //[HttpPost, ValidateAntiForgeryToken]
+    //public async Task<IActionResult> Edit(int id, Book book)
+    //{
+    //    if (id != book.ID) return NotFound();
+    //    _context.Update(book);   // scrie TOATE coloanele
+    //    await _context.SaveChangesAsync();
+    //    return RedirectToAction(nameof(Index));
+    //}
+
+
+    [HttpPost, ActionName("Edit"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditPost(int? id)
+    {
+        if (id == null) return NotFound();
+
+        var bookToUpdate = await _context.Book.FirstOrDefaultAsync(b => b.ID == id);
+        if (bookToUpdate == null) return NotFound();
+
+        if (await TryUpdateModelAsync(bookToUpdate, "",
+                b => b.Title, b => b.Price, b => b.AuthorID, b => b.GenreID))
         {
-            try
-            {
-                _context.Update(book);
-                await _context.SaveChangesAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                if (!BookExists(book.ID))
-                {
-                    return NotFound();
-                }
-                else
-                {
-                    throw;
-                }
-            }
+            await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
-        return View(book);
+        return View(bookToUpdate);
     }
-
     // GET: BOOKS/Delete/5
     public async Task<IActionResult> Delete(int? id)
     {
