@@ -74,3 +74,21 @@ POST {{host}}/api/v2/books/37/pitch
 
 ### M3-3. întrebare liberă
 GET {{host}}/api/v2/ask?q=Ce cărți de Liviu Rebreanu aveți în bibliotecă și sunt disponibile?
+
+### M5-1. cititorul 5
+GET {{host}}/api/v2/readers/5/recommendations
+
+### M5-2. cititorul 5, top 3
+GET {{host}}/api/v2/readers/5/recommendations?top=3
+
+### M5-3. cititorul 999 (regula implicită, R3)
+GET {{host}}/api/v2/readers/999/recommendations
+
+### M5-4. cititorul 999, R1
+GET {{host}}/api/v2/readers/999/recommendations?rule=r1&top=3
+
+### M5-5. cititorul 999, R2
+GET {{host}}/api/v2/readers/999/recommendations?rule=r2&top=3
+
+### M5-6. cititorul 999, R3
+GET {{host}}/api/v2/readers/999/recommendations?rule=r3&top=3

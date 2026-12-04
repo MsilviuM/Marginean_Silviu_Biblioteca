@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using OllamaSharp;
 using Microsoft.Extensions.ML;
 using Biblioteca.Models;
+using Biblioteca.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("BibliotecaContext") ?? throw new InvalidOperationException("Connection string 'BibliotecaContext' not found.");
@@ -24,6 +25,12 @@ builder.Services
     .FromFile(modelName: "BookRecommender",
               filePath: "MLModels/BookRecommender.zip",
               watchForChanges: true);
+builder.Services
+    .AddPredictionEnginePool<BookText, GenrePrediction>()
+    .FromFile(modelName: "GenreClassifier",
+              filePath: "MLModels/GenreClassifier.zip",
+              watchForChanges: true);
+builder.Services.AddScoped<RecommenderTrainer>();
 
 var app = builder.Build();
 
@@ -34,6 +41,68 @@ using (var scope = app.Services.CreateScope())
     LibrarySeed.Seed(db);
 }
 app.MapLibraryApi();
+
+// Î5 · Misiunea 3: recomandări pentru un cititor, cu regulă de rezervă la cold start
+app.MapGet("/api/v2/readers/{id:int}/recommendations",
+    async (int id, int? top, string? rule, LibraryContext db,
+           PredictionEnginePool<BookRating, BookRatingPrediction> pool) =>
+    {
+        var n = Math.Clamp(top ?? 5, 1, 20);
+
+        var rated = await db.Rating.Where(r => r.ReaderId == id)
+                                   .Select(r => r.BookID).ToListAsync();
+
+        var candidates = await db.Book.AsNoTracking()
+            .Where(b => !rated.Contains(b.ID))
+            .Select(b => new { b.ID, b.Title }).ToListAsync();
+
+        var recs = candidates
+            .Select(b => new RecommendationDto(b.ID, b.Title,
+                pool.Predict("BookRecommender",
+                    new BookRating { UserId = id, BookId = b.ID }).Score, false))
+            .Where(r => !float.IsNaN(r.Score))
+            .OrderByDescending(r => r.Score)
+            .Take(n).ToList();
+
+        if (recs.Count == 0)   // cold start: regula de rezervă
+        {
+            const int minRatings = 20;   // pragul N pentru R3
+
+            // statistici calculate în SQL, doar pentru cărțile neevaluate de cititor
+            var stats = db.Rating
+                .Where(r => !rated.Contains(r.BookID))
+                .GroupBy(r => new { r.BookID, r.Book.Title })
+                .Select(g => new
+                {
+                    g.Key.BookID,
+                    g.Key.Title,
+                    Count = g.Count(),
+                    Avg = g.Average(r => (double)r.Stars)
+                });
+
+            recs = (rule ?? "r3").ToLower() switch
+            {
+                // R1: cărțile cu cele mai multe evaluări (scor = numărul de evaluări)
+                "r1" => (await stats.OrderByDescending(s => s.Count).ThenBy(s => s.BookID)
+                                    .Take(n).ToListAsync())
+                        .Select(s => new RecommendationDto(s.BookID, s.Title, s.Count, true)).ToList(),
+
+                // R2: cea mai mare medie, fără prag
+                "r2" => (await stats.OrderByDescending(s => s.Avg).ThenBy(s => s.BookID)
+                                    .Take(n).ToListAsync())
+                        .Select(s => new RecommendationDto(s.BookID, s.Title, (float)s.Avg, true)).ToList(),
+
+                // R3: cea mai mare medie, doar cărțile cu minimum N evaluări
+                _ => (await stats.Where(s => s.Count >= minRatings)
+                                    .OrderByDescending(s => s.Avg).ThenBy(s => s.BookID)
+                                    .Take(n).ToListAsync())
+                        .Select(s => new RecommendationDto(s.BookID, s.Title, (float)s.Avg, true)).ToList()
+            };
+        }
+
+        return TypedResults.Ok(recs);
+    })
+.WithTags("Recomandări");
 
 app.MapPost("/api/v2/books/{id:int}/pitch", async (int id, LibraryContext db, IChatClient ai) =>
 {
@@ -70,6 +139,7 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseStaticFiles();
 app.UseRouting();
 
 app.UseAuthorization();
