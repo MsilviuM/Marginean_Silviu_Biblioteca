@@ -33,6 +33,9 @@ builder.Services
 builder.Services.AddScoped<RecommenderTrainer>();
 builder.Services.AddGrpc();
 builder.Services.AddScoped<RecommendationService>();
+builder.Services.AddMcpServer()
+    .WithHttpTransport()
+    .WithToolsFromAssembly();
 
 var app = builder.Build();
 
@@ -44,6 +47,7 @@ using (var scope = app.Services.CreateScope())
 }
 app.MapLibraryApi();
 app.MapGrpcService<RecommenderGrpcService>();
+app.MapMcp("/mcp");
 
 // Î5 · Misiunea 3: recomandări pentru un cititor, cu regulă de rezervă la cold start
 app.MapGet("/api/v2/readers/{id:int}/recommendations",
