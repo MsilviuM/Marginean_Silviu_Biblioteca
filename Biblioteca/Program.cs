@@ -31,6 +31,8 @@ builder.Services
               filePath: "MLModels/GenreClassifier.zip",
               watchForChanges: true);
 builder.Services.AddScoped<RecommenderTrainer>();
+builder.Services.AddGrpc();
+builder.Services.AddScoped<RecommendationService>();
 
 var app = builder.Build();
 
@@ -41,6 +43,7 @@ using (var scope = app.Services.CreateScope())
     LibrarySeed.Seed(db);
 }
 app.MapLibraryApi();
+app.MapGrpcService<RecommenderGrpcService>();
 
 // Î5 · Misiunea 3: recomandări pentru un cititor, cu regulă de rezervă la cold start
 app.MapGet("/api/v2/readers/{id:int}/recommendations",
