@@ -40,5 +40,6 @@
   </ItemGroup>
 	<ItemGroup>
 		<Protobuf Include="Protos\recommender.proto" GrpcServices="Server" />
+		<Protobuf Include="Protos\catalog.proto" GrpcServices="Both" />
 	</ItemGroup>
 </Project>

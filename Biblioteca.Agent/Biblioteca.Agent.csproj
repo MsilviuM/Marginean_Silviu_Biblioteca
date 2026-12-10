@@ -8,6 +8,12 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+	  <PackageReference Include="Google.Protobuf" Version="3.37.0" />
+	  <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
+	  <PackageReference Include="Grpc.Tools" Version="2.86.0">
+	    <PrivateAssets>all</PrivateAssets>
+	    <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+	  </PackageReference>
 	  <PackageReference Include="Microsoft.Extensions.AI" Version="11.1.0" />
 	  <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
 	  <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
@@ -24,5 +30,8 @@
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 	</ItemGroup>
-
+	
+	<ItemGroup>
+		<Protobuf Include="..\Biblioteca\Protos\catalog.proto" GrpcServices="Client" Link="Protos\catalog.proto" />
+	</ItemGroup>
 </Project>

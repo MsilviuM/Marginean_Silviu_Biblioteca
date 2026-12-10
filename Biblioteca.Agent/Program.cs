@@ -2,13 +2,18 @@
 // 1 = inspector (fara model de limbaj): ce vede clientul MCP
 // 2 = agentul: Ollama + tool-urile MCP ale Bibliotecii
 // 3 = căutare în documente (search_documents), fără model: fragmentele și scorurile
-// 4 = NOU: evaluare pe eval.json (recall@1/3/5); scrie automat results/<configuratie>.json
+// 4 = evaluare pe eval.json (recall@1/3/5); scrie automat results/<configuratie>.json
+// 5 = Proiect Q5: REST + JSON vs gRPC (timp și octeți)
 using System.Text.Json;
+using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using OpenAI;
 using System.ClientModel;
+using Grpc.Core;
+using Grpc.Net.Client;
+using Biblioteca.Catalog;
 
 // Portul https al aplicatiei Biblioteca (launchSettings.json)
 const string McpEndpoint = "https://localhost:7029/mcp";
@@ -22,13 +27,70 @@ var transport = new HttpClientTransport(new HttpClientTransportOptions
 await using McpClient mcp = await McpClient.CreateAsync(transport);
 IList<McpClientTool> tools = await mcp.ListToolsAsync();
 
-Console.Write("1 Inspector; 2 Agent; 3 Căutare în documente; 4 Evaluare > ");
+Console.Write("1 Inspector; 2 Agent; 3 Căutare în documente; 4 Evaluare; 5 REST vs gRPC > ");
 switch (Console.ReadLine())
 {
     case "1": await Inspector(); break;
     case "3": await CautareDocumente(); break;
     case "4": await Evaluare(); break;
+    case "5": await Masurare(); break;          // Proiect Q5
     default: await Agent(); break;
+}
+
+// Proiect Q5 · La ce volum devine gRPC mai rapid decât REST + JSON?
+// C1: REST + JSON · C2: gRPC unar · C3: gRPC streaming
+async Task Masurare()
+{
+    const string Server = "https://localhost:7029";
+    const int Repetari = 20;                    // apeluri măsurate; se afișează media
+
+    using var http = new HttpClient { BaseAddress = new Uri(Server) };
+    using var canal = GrpcChannel.ForAddress(Server,
+        new GrpcChannelOptions { MaxReceiveMessageSize = 50 * 1024 * 1024 });   // 10.000 de cărți depășesc limita implicită de 4 MB
+    var grpc = new CatalogService.CatalogServiceClient(canal);
+
+    Console.Write("Câte cărți (1–10000, Enter = toate volumele 10 / 100 / 1000 / 10000): ");
+    int[] volume = int.TryParse(Console.ReadLine(), out var n) ? [n] : [10, 100, 1000, 10000];
+
+    foreach (var count in volume)
+    {
+        Console.WriteLine($"\n=== {count} cărți ===");
+
+        // C1: REST + JSON — octeți = lungimea răspunsului JSON
+        await Masoara("C1 REST + JSON", async () =>
+        {
+            var bytes = await http.GetByteArrayAsync($"/api/catalog?count={count}");
+            JsonSerializer.Deserialize<List<CarteDto>>(bytes, JsonSerializerOptions.Web);
+            return bytes.Length;
+        });
+
+        // C2: gRPC unar — toate cărțile într-un mesaj (+5 octeți antetul gRPC)
+        await Masoara("C2 gRPC unar", async () =>
+        {
+            var reply = await grpc.GetBooksAsync(new BooksRequest { Count = count });
+            return reply.CalculateSize() + 5;
+        });
+
+        // C3: gRPC streaming — câte un mesaj pentru fiecare carte
+        await Masoara("C3 gRPC streaming", async () =>
+        {
+            using var call = grpc.StreamBooks(new BooksRequest { Count = count });
+            long total = 0;
+            await foreach (var carte in call.ResponseStream.ReadAllAsync())
+                total += carte.CalculateSize() + 5;
+            return total;
+        });
+    }
+
+    // un apel de încălzire (nemăsurat), apoi media a 20 de apeluri
+    async Task Masoara(string nume, Func<Task<long>> apel)
+    {
+        long octeti = await apel();
+        var sw = Stopwatch.StartNew();
+        for (int i = 0; i < Repetari; i++) octeti = await apel();
+        sw.Stop();
+        Console.WriteLine($"{nume,-20} {sw.Elapsed.TotalMilliseconds / Repetari,10:F2} ms {octeti,12:N0} octeți");
+    }
 }
 
 // I8 
@@ -71,9 +133,6 @@ static JsonElement Camp(JsonElement e, string name) =>
     e.EnumerateObject().First(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Value;
 
 // Î8 · instrumentul comun de evaluare (folosit în proiect)
-// eval.json (lângă Program.cs, Copy to Output Directory = Copy if newer):
-// [ { "question": "...", "source": "regulament", "expected": "6. Întârzieri și penalități" }, ... ]
-// expected = începutul titlului fragmentului așteptat, ca în rezultatele search_documents.
 async Task Evaluare()
 {
     Console.Write("Numele configurației (de ex. C1-sectiuni): ");
@@ -132,16 +191,15 @@ static string GitCommit()
 {
     try
     {
-        var psi = new System.Diagnostics.ProcessStartInfo("git", "rev-parse --short HEAD")
+        var psi = new ProcessStartInfo("git", "rev-parse --short HEAD")
         { RedirectStandardOutput = true, UseShellExecute = false };
-        using var p = System.Diagnostics.Process.Start(psi)!;
+        using var p = Process.Start(psi)!;
         var s = p.StandardOutput.ReadToEnd().Trim();
         p.WaitForExit();
         return s.Length > 0 ? s : "necunoscut";
     }
     catch { return "necunoscut"; }
 }
-
 
 // M1
 async Task Inspector()
@@ -171,7 +229,7 @@ async Task Agent()
                              new OpenAIClientOptions { Endpoint = new Uri(OllamaEndpoint) })
                 .GetChatClient(Model)
                 .AsIChatClient())
-        .UseFunctionInvocation()        // execută automat tool-urile cerute de model
+        .UseFunctionInvocation()
         .Build();
 
     List<ChatMessage> messages =
@@ -180,7 +238,6 @@ async Task Agent()
             "Ești asistentul Bibliotecii FSEGA. Răspunzi în limba română. " +
             "Pentru orice informație despre cărți, cititori sau recomandări folosește tool-urile. " +
             "Nu inventa titluri, prețuri sau autori: dacă tool-urile nu întorc informația, spune că nu o ai. " +
-            // I8: regulile vin din regulament, prin search_documents
             "Pentru reguli ale bibliotecii (împrumut, termene, penalități, program) folosește search_documents " +
             "și răspunde doar din fragmentele găsite, menționând secțiunea din regulament. " +
             "Dacă fragmentele nu conțin răspunsul, spune că regulamentul nu precizează.")
@@ -198,7 +255,6 @@ async Task Agent()
         ChatResponse response = await chat.GetResponseAsync(messages, options);
         messages.AddMessages(response);
 
-        // urma agentului: ce tool-uri a apelat si cu ce argumente
         foreach (var call in response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>())
         {
             var args = string.Join(", ", (call.Arguments ?? new Dictionary<string, object?>())
@@ -209,6 +265,7 @@ async Task Agent()
     }
 }
 
-// tipurile folosite de opțiunea 4 (declarațiile de tip stau după instrucțiunile de nivel superior)
+// tipurile folosite de opțiunile 4 și 5 (declarațiile de tip stau după instrucțiunile de nivel superior)
 record EvalItem(string Question, string? Source, string Expected);
 record EvalRow(string Question, string Expected, int Place, double FirstScore);
+record CarteDto(string Title, string Author, string Genre, double Price, int Year, string Description);   // Proiect Q5

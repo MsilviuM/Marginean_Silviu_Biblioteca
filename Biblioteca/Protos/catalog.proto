@@ -1,0 +1,20 @@
+syntax = "proto3";
+option csharp_namespace = "Biblioteca.Catalog";
+
+service CatalogService {
+  rpc GetBooks (BooksRequest) returns (BooksReply);          // C2: unar
+  rpc StreamBooks (BooksRequest) returns (stream BookMsg);   // C3: streaming
+}
+
+message BooksRequest { int32 count = 1; }
+
+message BookMsg {
+  string title = 1;
+  string author = 2;
+  string genre = 3;
+  double price = 4;
+  int32 year = 5;
+  string description = 6;
+}
+
+message BooksReply { repeated BookMsg books = 1; }

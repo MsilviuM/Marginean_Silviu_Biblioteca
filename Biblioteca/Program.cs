@@ -65,7 +65,17 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.MapLibraryApi();
+
+
+
 app.MapGrpcService<RecommenderGrpcService>();
+// Proiect Q5 — C1: REST + JSON
+app.MapGet("/api/catalog", (int count) => CatalogGrpcService.Carti.Take(count));
+// Proiect Q5 — C2 și C3: gRPC
+app.MapGrpcService<CatalogGrpcService>();
+
+
+
 app.MapMcp("/mcp");
 
 // Î5 · Misiunea 3: recomandări pentru un cititor, cu regulă de rezervă la cold start
