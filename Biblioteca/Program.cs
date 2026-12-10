@@ -41,6 +41,11 @@ builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
         new HttpClient { BaseAddress = new Uri("http://localhost:11434"), Timeout = TimeSpan.FromSeconds(60) },
         "embeddinggemma"));
 builder.Services.AddSingleton<DocumentIndex>();
+// Î9-A2: clientul de chat Ollama, înregistrat cu cheie (nu îl înlocuiește pe cel existent)
+builder.Services.AddKeyedSingleton<IChatClient>("ollama",
+    new OllamaApiClient(
+        new HttpClient { BaseAddress = new Uri("http://localhost:11434"), Timeout = TimeSpan.FromMinutes(3) },
+        "llama3.2"));
 
 var app = builder.Build();
 

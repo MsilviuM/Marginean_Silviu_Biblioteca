@@ -1,0 +1,53 @@
+﻿@model Biblioteca.Models.AskViewModel
+@{
+    ViewData["Title"] = "Întreabă regulamentul";
+}
+
+<h1>Întreabă regulamentul</h1>
+<p class="text-muted">Răspunsul se bazează doar pe regulamentul bibliotecii (RAG clasic).</p>
+
+<form asp-action="Index" method="post" class="mb-4">
+    <div class="mb-3">
+        <label asp-for="Question" class="form-label"></label>
+        <input asp-for="Question" class="form-control" placeholder="Ex.: Câte cărți pot împrumuta?" />
+    </div>
+    <button type="submit" class="btn btn-primary">Întreabă</button>
+</form>
+
+@if (Model.Answer != null)
+{
+    <div class="card mb-4">
+        <div class="card-header">
+            Răspuns <span class="text-muted">(@Model.Milliseconds ms)</span>
+        </div>
+        <div class="card-body">
+            <p style="white-space: pre-line">@Model.Answer</p>
+        </div>
+    </div>
+
+    <h4>Surse</h4>
+    @if (Model.Sources.Count == 0)
+    {
+        <p class="text-muted">Niciun fragment folosit.</p>
+    }
+    else
+    {
+        <table class="table table-sm table-bordered">
+            <thead>
+                <tr><th>#</th><th>Secțiunea</th><th>Scor</th><th>Text</th></tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < Model.Sources.Count; i++)
+                {
+                    var s = Model.Sources[i];
+                    <tr>
+                        <td>[@(i + 1)]</td>
+                        <td>@s.Title</td>
+                        <td>@s.Score</td>
+                        <td>@s.Text</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
