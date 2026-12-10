@@ -1,4 +1,3 @@
-
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Biblioteca.Models;
@@ -6,21 +5,24 @@ using Biblioteca.Data;
 using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.Extensions.ML;
+
 public class BooksController : Controller
 {
     private readonly LibraryContext _context;
     private readonly ILogger<BooksController> _logger;
+    private readonly DocumentIndex _index;                     // Î9-A1
 
-    public BooksController(LibraryContext context, ILogger<BooksController> logger)
+    public BooksController(LibraryContext context, ILogger<BooksController> logger, DocumentIndex index)
     {
         _context = context;
         _logger = logger;
+        _index = index;
     }
 
     // GET: BOOKS
     public async Task<IActionResult> Index(string? sortOrder, string? currentFilter,
                                            string? searchString, int? pageNumber,
-                                           int? authorId)                               // NOU
+                                           int? authorId)
     {
         ViewData["CurrentSort"] = sortOrder;
         ViewData["TitleSortParm"] = sortOrder == "title" ? "title_desc" : "title";
@@ -31,7 +33,6 @@ public class BooksController : Controller
         else searchString = currentFilter;
         ViewData["CurrentFilter"] = searchString;
 
-        // [V3] A4: filtrul după autor (listă cu „Toate")                               // NOU
         ViewData["CurrentAuthor"] = authorId;
         ViewData["AuthorFilter"] = new SelectList(
             _context.Author.OrderBy(a => a.LastName).ThenBy(a => a.FirstName),
@@ -42,7 +43,7 @@ public class BooksController : Controller
         if (!string.IsNullOrEmpty(searchString))
             books = books.Where(b => b.Title.Contains(searchString));
 
-        if (authorId != null)                                                           // NOU
+        if (authorId != null)
             books = books.Where(b => b.AuthorID == authorId);
 
         books = sortOrder switch
@@ -55,7 +56,7 @@ public class BooksController : Controller
                                   .ThenBy(b => b.Author!.FirstName),
             "author_desc" => books.OrderByDescending(b => b.Author!.LastName)
                                   .ThenByDescending(b => b.Author!.FirstName),
-            _ => books.OrderByDescending(b => b.Year)   // [V2] B0: an, descrescător
+            _ => books.OrderByDescending(b => b.Year)
         };
 
         var rows = books.Select(b => new BookListItem(b.ID, b.Title,
@@ -63,7 +64,7 @@ public class BooksController : Controller
             b.Genre != null ? b.Genre.Name : "",
             b.Price, b.Orders.Count));
 
-        const int pageSize = 9;   // [V1] A4: 9 cărți pe pagină
+        const int pageSize = 9;
         return View(await PaginatedList<BookListItem>.CreateAsync(rows, pageNumber ?? 1, pageSize));
     }
 
@@ -93,8 +94,6 @@ public class BooksController : Controller
     }
 
     // POST: BOOKS/Create
-    // To protect from overposting attacks, enable the specific properties you want to bind to.
-    // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create([Bind("ID,Title,Year,Price,Description,AuthorID,Author,GenreID,Genre,Orders,Publishers")] Book book)
@@ -103,6 +102,7 @@ public class BooksController : Controller
         {
             _context.Add(book);
             await _context.SaveChangesAsync();
+            await _index.IndexBookAsync(_context, book.ID);          // Î9-A1
             return RedirectToAction(nameof(Index));
         }
         ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName", book.AuthorID);
@@ -113,36 +113,17 @@ public class BooksController : Controller
     // GET: BOOKS/Edit/5
     public async Task<IActionResult> Edit(int? id)
     {
-        if (id == null)
-        {
-            return NotFound();
-        }
+        if (id == null) return NotFound();
 
         var book = await _context.Book.FindAsync(id);
-        if (book == null)
-        {
-            return NotFound();
-        }
+        if (book == null) return NotFound();
+
         ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName", book.AuthorID);
         ViewData["GenreID"] = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name", book.GenreID);
         return View(book);
     }
 
     // POST: BOOKS/Edit/5
-    // To protect from overposting attacks, enable the specific properties you want to bind to.
-    // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-  
-
-    //[HttpPost, ValidateAntiForgeryToken]
-    //public async Task<IActionResult> Edit(int id, Book book)
-    //{
-    //    if (id != book.ID) return NotFound();
-    //    _context.Update(book);   // scrie TOATE coloanele
-    //    await _context.SaveChangesAsync();
-    //    return RedirectToAction(nameof(Index));
-    //}
-
-
     [HttpPost, ActionName("Edit"), ValidateAntiForgeryToken]
     public async Task<IActionResult> EditPost(int? id)
     {
@@ -152,29 +133,24 @@ public class BooksController : Controller
         if (bookToUpdate == null) return NotFound();
 
         if (await TryUpdateModelAsync(bookToUpdate, "",
-                b => b.Title, b => b.Price, b => b.AuthorID, b => b.GenreID))
+                b => b.Title, b => b.Price, b => b.Description, b => b.AuthorID, b => b.GenreID))
         {
             await _context.SaveChangesAsync();
+            await _index.IndexBookAsync(_context, bookToUpdate.ID);  // Î9-A1
             return RedirectToAction(nameof(Index));
         }
         ViewData["AuthorID"] = new SelectList(_context.Author.OrderBy(a => a.LastName), "ID", "FullName", bookToUpdate.AuthorID);
         ViewData["GenreID"] = new SelectList(_context.Genre.OrderBy(g => g.Name), "ID", "Name", bookToUpdate.GenreID);
         return View(bookToUpdate);
     }
+
     // GET: BOOKS/Delete/5
     public async Task<IActionResult> Delete(int? id)
     {
-        if (id == null)
-        {
-            return NotFound();
-        }
+        if (id == null) return NotFound();
 
-        var book = await _context.Book
-            .FirstOrDefaultAsync(m => m.ID == id);
-        if (book == null)
-        {
-            return NotFound();
-        }
+        var book = await _context.Book.FirstOrDefaultAsync(m => m.ID == id);
+        if (book == null) return NotFound();
 
         return View(book);
     }
@@ -191,6 +167,7 @@ public class BooksController : Controller
         }
 
         await _context.SaveChangesAsync();
+        if (id != null) await _index.RemoveBookAsync(id.Value);      // Î9-A1
         return RedirectToAction(nameof(Index));
     }
 
@@ -198,6 +175,7 @@ public class BooksController : Controller
     {
         return _context.Book.Any(e => e.ID == id);
     }
+
     public record SuggestGenreRequest(string Description);
 
     [HttpPost]
